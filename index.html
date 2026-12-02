@@ -1,0 +1,1541 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NWC Studio — 모바일 NWC 악보 뷰어 · 플레이어 · 에디터</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+      background-color: #0b0e14;
+      color: #f1f5f9;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tab-btn.active {
+      color: #60a5fa;
+    }
+    .tab-btn.active svg {
+      stroke: #60a5fa;
+    }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: #111827; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center bg-[#07090e]">
+  <div id="app-shell" class="w-full max-w-md min-h-screen flex flex-col bg-[#0f131c] border-x border-slate-800/80 shadow-2xl relative pb-20">
+
+    <!-- Header -->
+    <header class="sticky top-0 z-30 bg-[#0f131c]/95 backdrop-blur border-b border-slate-800 px-3.5 py-2.5 flex items-center justify-between">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-700 flex items-center justify-center shrink-0 shadow-lg shadow-blue-950/50">
+          <i data-lucide="music" class="w-4 h-4 text-white"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 id="header-title" class="text-sm font-bold text-white truncate">아리랑 (4부 합창)</h1>
+          <p id="header-subtitle" class="text-[11px] text-slate-400 truncate">4/4 · ♩=92 · 4파트</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <label class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer transition">
+          <i data-lucide="folder-open" class="w-3.5 h-3.5"></i>
+          <span>열기</span>
+          <input id="input-open-nwc" type="file" accept=".nwc,.nwctxt,.txt" class="hidden" />
+        </label>
+        <button id="btn-open-export" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition" title="저장 / 내보내기">
+          <i data-lucide="download" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Toast Container -->
+    <div id="toast-container" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-sm pointer-events-none flex flex-col gap-2"></div>
+
+    <!-- MAIN CONTENT -->
+    <main class="flex-1 overflow-y-auto">
+
+      <!-- ==================== TAB 1: SCORE & PLAYER ==================== -->
+      <section id="view-score" class="p-3 space-y-3">
+
+        <!-- Quick Sample & Info Strip -->
+        <div class="flex items-center justify-between gap-2 bg-[#161c29] rounded-xl px-3 py-2 border border-slate-800">
+          <div class="flex items-center gap-1.5 overflow-x-auto">
+            <span class="text-[10px] text-slate-400 whitespace-nowrap">샘플:</span>
+            <button data-sample="arirang" class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-blue-300 whitespace-nowrap">아리랑 4부</button>
+            <button data-sample="canon" class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-emerald-300 whitespace-nowrap">캐논 변주곡</button>
+          </div>
+          <button id="btn-edit-songinfo" class="text-[11px] text-slate-300 hover:text-white flex items-center gap-1 whitespace-nowrap">
+            <i data-lucide="edit-3" class="w-3 h-3"></i> 곡정보
+          </button>
+        </div>
+
+        <!-- Transport / Player Controls -->
+        <div class="bg-gradient-to-b from-[#182030] to-[#131926] rounded-2xl p-3 border border-slate-700/70 shadow-lg space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <button id="btn-play" class="w-10 h-10 rounded-xl bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center shadow-lg shadow-blue-950/60 active:scale-95 transition">
+                <i id="icon-play" data-lucide="play" class="w-5 h-5"></i>
+              </button>
+              <button id="btn-stop" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center border border-slate-700 active:scale-95 transition">
+                <i data-lucide="square" class="w-4 h-4"></i>
+              </button>
+              <button id="btn-metronome" class="px-2.5 h-9 rounded-xl bg-slate-800 text-slate-300 border border-slate-700 text-xs font-semibold flex items-center gap-1 transition">
+                <i data-lucide="timer" class="w-3.5 h-3.5"></i>
+                <span>메트로놈</span>
+              </button>
+            </div>
+            <div class="text-right">
+              <div class="text-[10px] text-slate-400">현재 마디</div>
+              <div id="player-measure-label" class="text-sm font-extrabold text-blue-300 tabular-nums">1 / 8 마디</div>
+            </div>
+          </div>
+
+          <!-- Seek Bar -->
+          <input id="slider-seek" type="range" min="0" max="100" value="0" class="w-full accent-blue-500 h-1.5 bg-slate-800 rounded-lg cursor-pointer" />
+
+          <!-- Tempo & Transpose Controls -->
+          <div class="grid grid-cols-2 gap-2 pt-0.5">
+            <div class="bg-[#0e131d] rounded-xl px-2.5 py-1.5 border border-slate-800 flex items-center justify-between">
+              <span class="text-[11px] text-slate-400">템포</span>
+              <div class="flex items-center gap-1.5">
+                <button id="btn-bpm-minus" class="w-6 h-6 rounded bg-slate-800 text-slate-200 text-xs font-bold">-</button>
+                <span id="label-bpm" class="text-xs font-bold text-white tabular-nums w-12 text-center">92 BPM</span>
+                <button id="btn-bpm-plus" class="w-6 h-6 rounded bg-slate-800 text-slate-200 text-xs font-bold">+</button>
+              </div>
+            </div>
+            <div class="bg-[#0e131d] rounded-xl px-2.5 py-1.5 border border-slate-800 flex items-center justify-between">
+              <span class="text-[11px] text-slate-400">이조</span>
+              <div class="flex items-center gap-1.5">
+                <button id="btn-trans-minus" class="w-6 h-6 rounded bg-slate-800 text-slate-200 text-xs font-bold">-</button>
+                <span id="label-transpose" class="text-xs font-bold text-amber-300 tabular-nums w-10 text-center">0</span>
+                <button id="btn-trans-plus" class="w-6 h-6 rounded bg-slate-800 text-slate-200 text-xs font-bold">+</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sheet Music Viewer (Interactive SVG/Canvas Paper) -->
+        <div class="bg-white rounded-2xl border border-slate-700 overflow-hidden shadow-xl">
+          <div class="bg-slate-100 border-b border-slate-200 px-3 py-1.5 flex items-center justify-between text-[11px] text-slate-600">
+            <span class="font-semibold">악보 뷰어 (음표를 터치해 재생 위치 이동 / 수정)</span>
+            <div class="flex items-center gap-1">
+              <button id="btn-zoom-out" class="px-1.5 py-0.5 rounded bg-slate-200 hover:bg-slate-300 font-bold">-</button>
+              <span id="label-zoom" class="w-9 text-center font-semibold">100%</span>
+              <button id="btn-zoom-in" class="px-1.5 py-0.5 rounded bg-slate-200 hover:bg-slate-300 font-bold">+</button>
+            </div>
+          </div>
+          <div id="score-scroll-box" class="overflow-x-auto overflow-y-auto max-h-[380px] bg-[#fffdf7] p-2">
+            <svg id="score-svg" class="block select-none"></svg>
+          </div>
+        </div>
+
+        <!-- Visual Note Quick-Edit Bar (appears when a note/rest is tapped) -->
+        <div id="note-editor-bar" class="bg-[#161c29] rounded-2xl p-3 border border-blue-500/40 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[11px] px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold">선택 음표 수정</span>
+              <span id="selected-note-info" class="text-xs text-slate-300 font-medium">악보에서 음표를 터치하세요</span>
+            </div>
+            <button id="btn-add-note-after" class="text-[11px] px-2 py-1 rounded-lg bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 font-semibold hover:bg-emerald-600/30">
+              + 뒤에 음표 추가
+            </button>
+          </div>
+
+          <div class="grid grid-cols-4 gap-1.5">
+            <button id="btn-pitch-up" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white flex items-center justify-center gap-1">
+              <i data-lucide="arrow-up" class="w-3.5 h-3.5 text-blue-400"></i> 음높이
+            </button>
+            <button id="btn-pitch-down" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white flex items-center justify-center gap-1">
+              <i data-lucide="arrow-down" class="w-3.5 h-3.5 text-blue-400"></i> 음높이
+            </button>
+            <button id="btn-toggle-dot" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-amber-300">
+              점음표 (.)
+            </button>
+            <button id="btn-delete-note" class="py-2 rounded-xl bg-rose-950/70 hover:bg-rose-900/70 text-xs font-bold text-rose-300 border border-rose-800/40">
+              삭제
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1 overflow-x-auto pb-0.5">
+            <button data-dur="Whole" class="dur-btn px-2.5 py-1.5 rounded-lg bg-slate-800 text-[11px] font-semibold text-slate-200 whitespace-nowrap">온음표</button>
+            <button data-dur="Half" class="dur-btn px-2.5 py-1.5 rounded-lg bg-slate-800 text-[11px] font-semibold text-slate-200 whitespace-nowrap">2분</button>
+            <button data-dur="4th" class="dur-btn px-2.5 py-1.5 rounded-lg bg-slate-800 text-[11px] font-semibold text-slate-200 whitespace-nowrap">4분</button>
+            <button data-dur="8th" class="dur-btn px-2.5 py-1.5 rounded-lg bg-slate-800 text-[11px] font-semibold text-slate-200 whitespace-nowrap">8분</button>
+            <button data-dur="16th" class="dur-btn px-2.5 py-1.5 rounded-lg bg-slate-800 text-[11px] font-semibold text-slate-200 whitespace-nowrap">16분</button>
+            <button id="btn-toggle-rest" class="px-2.5 py-1.5 rounded-lg bg-indigo-950 text-[11px] font-semibold text-indigo-300 border border-indigo-700/50 whitespace-nowrap">음표↔쉼표</button>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <div class="flex items-center gap-1">
+              <button data-acc="" class="acc-btn px-2 py-1 rounded bg-slate-800 text-xs text-slate-300">기본</button>
+              <button data-acc="#" class="acc-btn px-2 py-1 rounded bg-slate-800 text-xs text-amber-300 font-bold">♯</button>
+              <button data-acc="b" class="acc-btn px-2 py-1 rounded bg-slate-800 text-xs text-sky-300 font-bold">♭</button>
+              <button data-acc="n" class="acc-btn px-2 py-1 rounded bg-slate-800 text-xs text-emerald-300 font-bold">♮</button>
+            </div>
+            <input id="input-note-lyric" type="text" placeholder="선택 음표 가사 입력..." class="flex-1 bg-[#0b0e14] border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none focus:border-blue-500" />
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ==================== TAB 2: PART MIXER ==================== -->
+      <section id="view-mixer" class="hidden p-3 space-y-3">
+        <div class="bg-[#161c29] rounded-2xl p-3.5 border border-slate-800 flex items-center justify-between">
+          <div>
+            <h2 class="text-sm font-bold text-white">파트별 믹서 (Staff Mixer)</h2>
+            <p class="text-[11px] text-slate-400 mt-0.5">합창 연습 시 내 파트를 솔로(S) 또는 음소거(M) 하세요.</p>
+          </div>
+          <button id="btn-add-staff" class="px-2.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold flex items-center gap-1 hover:bg-blue-500">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i> 파트 추가
+          </button>
+        </div>
+
+        <div id="mixer-list" class="space-y-2.5"></div>
+      </section>
+
+      <!-- ==================== TAB 3: NWCTXT SOURCE EDITOR ==================== -->
+      <section id="view-code" class="hidden p-3 space-y-3">
+        <div class="bg-[#161c29] rounded-2xl p-3.5 border border-slate-800 space-y-2">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-bold text-white">NWCTXT 원문 직접 수정</h2>
+              <p class="text-[11px] text-slate-400">NoteWorthy Composer 텍스트 포맷을 직접 편집합니다.</p>
+            </div>
+            <button id="btn-apply-nwctxt" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">
+              악보에 반영
+            </button>
+          </div>
+          <textarea id="textarea-nwctxt" rows="18" spellcheck="false" class="w-full bg-[#090c12] border border-slate-700 rounded-xl p-3 text-[11px] font-mono text-emerald-300 leading-relaxed focus:outline-none focus:border-blue-500"></textarea>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 bg-[#0b0e14]/95 backdrop-blur border-t border-slate-800 grid grid-cols-3 h-16">
+      <button class="tab-btn active flex flex-col items-center justify-center gap-1 text-[11px] font-semibold text-slate-400" data-tab="view-score">
+        <i data-lucide="music-2" class="w-5 h-5"></i>
+        <span>악보 / 재생</span>
+      </button>
+      <button class="tab-btn flex flex-col items-center justify-center gap-1 text-[11px] font-semibold text-slate-400" data-tab="view-mixer">
+        <i data-lucide="sliders" class="w-5 h-5"></i>
+        <span>파트 믹서</span>
+      </button>
+      <button class="tab-btn flex flex-col items-center justify-center gap-1 text-[11px] font-semibold text-slate-400" data-tab="view-code">
+        <i data-lucide="code-2" class="w-5 h-5"></i>
+        <span>NWCTXT 편집</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== MODAL: EXPORT (.NWC / .NWCTXT / .MID) ==================== -->
+  <div id="modal-export" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="w-full max-w-md bg-[#141a26] border border-slate-700 rounded-t-3xl sm:rounded-3xl p-4 space-y-3 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+        <h3 class="text-sm font-bold text-white">수정한 악보 저장 / 내보내기</h3>
+        <button id="btn-close-export" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div class="space-y-2">
+        <button id="btn-dl-nwc" class="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-between">
+          <span>.nwc 파일로 저장 (압축 NWZ 포맷)</span>
+          <i data-lucide="file-audio" class="w-4 h-4"></i>
+        </button>
+        <button id="btn-dl-nwctxt" class="w-full py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold flex items-center justify-between border border-slate-700">
+          <span>.nwctxt 파일로 저장 (텍스트 포맷)</span>
+          <i data-lucide="file-text" class="w-4 h-4"></i>
+        </button>
+        <button id="btn-dl-midi" class="w-full py-3 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold flex items-center justify-between">
+          <span>.mid (MIDI 오디오) 파일로 내보내기</span>
+          <i data-lucide="disc" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <p class="text-[11px] text-slate-400 leading-relaxed">
+        저장한 `.nwc` 및 `.nwctxt` 파일은 PC용 NoteWorthy Composer 및 스마트폰 NWC Player 앱에서 바로 열 수 있습니다.
+      </p>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: SONG INFO ==================== -->
+  <div id="modal-songinfo" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="w-full max-w-md bg-[#141a26] border border-slate-700 rounded-t-3xl sm:rounded-3xl p-4 space-y-3 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+        <h3 class="text-sm font-bold text-white">곡 정보 수정</h3>
+        <button id="btn-close-songinfo" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form id="form-songinfo" class="space-y-2.5 text-xs">
+        <div>
+          <label class="block text-slate-300 mb-1">곡 제목</label>
+          <input id="edit-song-title" type="text" class="w-full bg-[#0b0e14] border border-slate-700 rounded-xl px-3 py-2 text-white" />
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1">작곡가 / 편곡</label>
+          <input id="edit-song-author" type="text" class="w-full bg-[#0b0e14] border border-slate-700 rounded-xl px-3 py-2 text-white" />
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold">적용하기</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. SAMPLE NWCTXT SCORES
+    // =========================================================================
+    const SAMPLES = {
+      arirang: `!NoteWorthyComposer(2.75)
+|SongInfo|Title:"아리랑 (4부 합창)"|Author:"한국 민요"|Copyright:"Public Domain"
+|AddStaff|Name:"Soprano"|Label:"S"
+|StaffProperties|EndingBar:Section Close|WithNextStaff:N
+|StaffInstrument|Name:"Choir Aahs"|Patch:52|Trans:0|DynVel:10,30,45,60,75,92,108,127
+|Lyrics|Placement:Bottom|Align:Standard Rules|Offset:0
+|Lyric1|Text:"아 리 랑 아 리 랑 아 라 리 요\\r\\n아 리 랑 고 개 로 넘 어 간 다\\r\\n"
+|Clef|Type:Treble
+|Key|Signature:Bb
+|TimeSig|Signature:3/4
+|Tempo|Tempo:92|Pos:7
+|Note|Dur:4th,Dotted|Pos:0
+|Note|Dur:8th|Pos:1
+|Note|Dur:4th|Pos:2
+|Bar
+|Note|Dur:4th,Dotted|Pos:0
+|Note|Dur:8th|Pos:1
+|Note|Dur:4th|Pos:2
+|Bar
+|Note|Dur:4th|Pos:4
+|Note|Dur:4th|Pos:4
+|Note|Dur:8th|Pos:4
+|Note|Dur:8th|Pos:2
+|Bar
+|Note|Dur:Half,Dotted|Pos:1
+|Bar
+|Note|Dur:4th|Pos:4
+|Note|Dur:4th|Pos:5
+|Note|Dur:4th|Pos:4
+|Bar
+|Note|Dur:4th|Pos:2
+|Note|Dur:8th|Pos:1
+|Note|Dur:8th|Pos:2
+|Note|Dur:4th|Pos:0
+|Bar
+|Note|Dur:4th,Dotted|Pos:0
+|Note|Dur:8th|Pos:-1
+|Note|Dur:4th|Pos:-2
+|Bar
+|Note|Dur:Half,Dotted|Pos:0
+|Bar
+|AddStaff|Name:"Alto"|Label:"A"
+|StaffInstrument|Name:"Choir Aahs"|Patch:52|Trans:0
+|Clef|Type:Treble
+|Key|Signature:Bb
+|TimeSig|Signature:3/4
+|Note|Dur:4th,Dotted|Pos:-2
+|Note|Dur:8th|Pos:-1
+|Note|Dur:4th|Pos:0
+|Bar
+|Note|Dur:4th,Dotted|Pos:-2
+|Note|Dur:8th|Pos:-1
+|Note|Dur:4th|Pos:0
+|Bar
+|Note|Dur:4th|Pos:2
+|Note|Dur:4th|Pos:2
+|Note|Dur:8th|Pos:2
+|Note|Dur:8th|Pos:0
+|Bar
+|Note|Dur:Half,Dotted|Pos:-1
+|Bar
+|Note|Dur:4th|Pos:1
+|Note|Dur:4th|Pos:2
+|Note|Dur:4th|Pos:1
+|Bar
+|Note|Dur:4th|Pos:0
+|Note|Dur:8th|Pos:-1
+|Note|Dur:8th|Pos:0
+|Note|Dur:4th|Pos:-2
+|Bar
+|Note|Dur:4th,Dotted|Pos:-2
+|Note|Dur:8th|Pos:-3
+|Note|Dur:4th|Pos:-4
+|Bar
+|Note|Dur:Half,Dotted|Pos:-2
+|Bar
+|AddStaff|Name:"Tenor"|Label:"T"
+|StaffInstrument|Name:"Choir Aahs"|Patch:52|Trans:0
+|Clef|Type:Bass
+|Key|Signature:Bb
+|TimeSig|Signature:3/4
+|Note|Dur:Half,Dotted|Pos:2
+|Bar
+|Note|Dur:Half,Dotted|Pos:2
+|Bar
+|Note|Dur:Half|Pos:4
+|Note|Dur:4th|Pos:2
+|Bar
+|Note|Dur:Half,Dotted|Pos:3
+|Bar
+|Note|Dur:Half|Pos:4
+|Note|Dur:4th|Pos:4
+|Bar
+|Note|Dur:Half|Pos:2
+|Note|Dur:4th|Pos:2
+|Bar
+|Note|Dur:Half|Pos:1
+|Note|Dur:4th|Pos:0
+|Bar
+|Note|Dur:Half,Dotted|Pos:2
+|Bar
+|AddStaff|Name:"Bass"|Label:"B"
+|StaffInstrument|Name:"Choir Aahs"|Patch:52|Trans:0
+|Clef|Type:Bass
+|Key|Signature:Bb
+|TimeSig|Signature:3/4
+|Note|Dur:Half,Dotted|Pos:-5
+|Bar
+|Note|Dur:Half,Dotted|Pos:-5
+|Bar
+|Note|Dur:Half|Pos:-3
+|Note|Dur:4th|Pos:-3
+|Bar
+|Note|Dur:Half,Dotted|Pos:-1
+|Bar
+|Note|Dur:Half|Pos:-3
+|Note|Dur:4th|Pos:-3
+|Bar
+|Note|Dur:Half|Pos:-5
+|Note|Dur:4th|Pos:-5
+|Bar
+|Note|Dur:Half|Pos:-1
+|Note|Dur:4th|Pos:-2
+|Bar
+|Note|Dur:Half,Dotted|Pos:-5
+|Bar
+!NoteWorthyComposer-End`,
+
+      canon: `!NoteWorthyComposer(2.75)
+|SongInfo|Title:"파헬벨 캐논 (Canon in D)"|Author:"J. Pachelbel"|Copyright:"Public Domain"
+|AddStaff|Name:"Violin 1"|Label:"V1"
+|StaffInstrument|Name:"String Ensemble 1"|Patch:48|Trans:0
+|Clef|Type:Treble
+|Key|Signature:F#,C#
+|TimeSig|Signature:4/4
+|Tempo|Tempo:84|Pos:7
+|Note|Dur:Half|Pos:3
+|Note|Dur:Half|Pos:2
+|Bar
+|Note|Dur:Half|Pos:1
+|Note|Dur:Half|Pos:0
+|Bar
+|Note|Dur:Half|Pos:-1
+|Note|Dur:Half|Pos:-2
+|Bar
+|Note|Dur:Half|Pos:-1
+|Note|Dur:Half|Pos:0
+|Bar
+|Note|Dur:4th|Pos:1
+|Note|Dur:4th|Pos:3
+|Note|Dur:4th|Pos:2
+|Note|Dur:4th|Pos:1
+|Bar
+|Note|Dur:4th|Pos:0
+|Note|Dur:4th|Pos:1
+|Note|Dur:4th|Pos:0
+|Note|Dur:4th|Pos:-1
+|Bar
+|AddStaff|Name:"Cello (Bass)"|Label:"Vc"
+|StaffInstrument|Name:"Cello"|Patch:42|Trans:0
+|Clef|Type:Bass
+|Key|Signature:F#,C#
+|TimeSig|Signature:4/4
+|Note|Dur:Half|Pos:-2
+|Note|Dur:Half|Pos:-5
+|Bar
+|Note|Dur:Half|Pos:-4
+|Note|Dur:Half|Pos:-7
+|Bar
+|Note|Dur:Half|Pos:-6
+|Note|Dur:Half|Pos:-9
+|Bar
+|Note|Dur:Half|Pos:-6
+|Note|Dur:Half|Pos:-5
+|Bar
+|Note|Dur:Half|Pos:-2
+|Note|Dur:Half|Pos:-5
+|Bar
+|Note|Dur:Half|Pos:-4
+|Note|Dur:Half|Pos:-7
+|Bar
+!NoteWorthyComposer-End`
+    };
+
+    // =========================================================================
+    // 2. NWCTXT PARSER & SERIALIZER
+    // =========================================================================
+    const DUR_BEATS = {
+      Whole: 4,
+      Half: 2,
+      '4th': 1,
+      '8th': 0.5,
+      '16th': 0.25,
+      '32nd': 0.125
+    };
+
+    function parseLineTokens(line) {
+      const parts = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"' && line[i - 1] !== '\\') {
+          inQuotes = !inQuotes;
+          cur += ch;
+        } else if (ch === '|' && !inQuotes) {
+          if (cur.trim()) parts.push(cur.trim());
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      if (cur.trim()) parts.push(cur.trim());
+      if (parts.length === 0) return null;
+
+      const type = parts[0];
+      const props = {};
+      for (let i = 1; i < parts.length; i++) {
+        const idx = parts[i].indexOf(':');
+        if (idx > -1) {
+          const k = parts[i].slice(0, idx).trim();
+          let v = parts[i].slice(idx + 1).trim();
+          if (v.startsWith('"') && v.endsWith('"')) v = v.slice(1, -1);
+          props[k] = v;
+        }
+      }
+      return { type, props };
+    }
+
+    function parseNwctxt(text) {
+      const lines = text.split(/\r?\n/);
+      const doc = {
+        title: '제목 없음',
+        author: '',
+        copyright: '',
+        bpm: 96,
+        timeSig: '4/4',
+        staffs: []
+      };
+
+      let curStaff = null;
+      let curClef = 'Treble';
+      let curKey = '';
+      let curTimeSig = '4/4';
+      let curLyrics = [];
+      let lyricIdx = 0;
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith('!') || line.startsWith('#')) continue;
+        const parsed = parseLineTokens(line);
+        if (!parsed) continue;
+        const { type, props } = parsed;
+
+        if (type === 'SongInfo') {
+          if (props.Title) doc.title = props.Title;
+          if (props.Author) doc.author = props.Author;
+          if (props.Copyright) doc.copyright = props.Copyright;
+        } else if (type === 'AddStaff') {
+          curStaff = {
+            name: props.Name || `Part ${doc.staffs.length + 1}`,
+            label: props.Label || '',
+            clef: 'Treble',
+            key: '',
+            timeSig: doc.timeSig,
+            patch: 0,
+            muted: false,
+            solo: false,
+            volume: 0.85,
+            tone: 'piano',
+            items: []
+          };
+          curClef = 'Treble';
+          curKey = '';
+          curLyrics = [];
+          lyricIdx = 0;
+          doc.staffs.push(curStaff);
+        } else if (curStaff) {
+          if (type === 'StaffInstrument') {
+            if (props.Patch) curStaff.patch = parseInt(props.Patch, 10) || 0;
+            const nm = (props.Name || '').toLowerCase();
+            if (nm.includes('choir') || nm.includes('voice')) curStaff.tone = 'choir';
+            else if (nm.includes('string') || nm.includes('violin') || nm.includes('cello')) curStaff.tone = 'strings';
+            else if (nm.includes('organ')) curStaff.tone = 'organ';
+          } else if (type === 'Lyric1') {
+            const txt = (props.Text || '').replace(/\\r\\n/g, ' ').replace(/\r?\n/g, ' ').trim();
+            curLyrics = txt ? txt.split(/\s+/) : [];
+            lyricIdx = 0;
+          } else if (type === 'Clef') {
+            curClef = props.Type || 'Treble';
+            curStaff.clef = curClef;
+          } else if (type === 'Key') {
+            curKey = props.Signature || '';
+            curStaff.key = curKey;
+          } else if (type === 'TimeSig') {
+            curTimeSig = props.Signature || '4/4';
+            curStaff.timeSig = curTimeSig;
+            doc.timeSig = curTimeSig;
+          } else if (type === 'Tempo') {
+            if (props.Tempo) doc.bpm = parseInt(props.Tempo, 10) || 96;
+          } else if (type === 'Note' || type === 'Chord' || type === 'Rest') {
+            const durStr = props.Dur || '4th';
+            const durParts = durStr.split(',');
+            const baseDur = durParts[0];
+            const dotted = durParts.includes('Dotted');
+            let beats = DUR_BEATS[baseDur] || 1;
+            if (dotted) beats *= 1.5;
+
+            let posVal = 0;
+            let acc = '';
+            if (type !== 'Rest') {
+              let rawPos = props.Pos || '0';
+              if (type === 'Chord') rawPos = rawPos.split(',')[0];
+              const m = rawPos.match(/^([#bnvx]?)(-?\d+)/);
+              if (m) {
+                acc = m[1] || '';
+                posVal = parseInt(m[2], 10);
+              }
+            }
+
+            let lyric = '';
+            if (type !== 'Rest' && lyricIdx < curLyrics.length) {
+              lyric = curLyrics[lyricIdx++];
+            }
+
+            curStaff.items.push({
+              kind: type === 'Rest' ? 'Rest' : 'Note',
+              dur: baseDur,
+              dotted,
+              beats,
+              pos: posVal,
+              acc,
+              lyric
+            });
+          } else if (type === 'Bar') {
+            curStaff.items.push({ kind: 'Bar' });
+          }
+        }
+      }
+
+      if (doc.staffs.length === 0) {
+        doc.staffs.push({
+          name: 'Melody',
+          label: 'M',
+          clef: 'Treble',
+          key: '',
+          timeSig: '4/4',
+          patch: 0,
+          muted: false,
+          solo: false,
+          volume: 0.85,
+          tone: 'piano',
+          items: [
+            { kind: 'Note', dur: '4th', dotted: false, beats: 1, pos: -2, acc: '', lyric: '도' },
+            { kind: 'Note', dur: '4th', dotted: false, beats: 1, pos: -1, acc: '', lyric: '레' },
+            { kind: 'Note', dur: '4th', dotted: false, beats: 1, pos: 0, acc: '', lyric: '미' },
+            { kind: 'Note', dur: '4th', dotted: false, beats: 1, pos: 1, acc: '', lyric: '파' },
+            { kind: 'Bar' }
+          ]
+        });
+      }
+      return doc;
+    }
+
+    function serializeNwctxt(doc) {
+      const out = [];
+      out.push('!NoteWorthyComposer(2.75)');
+      out.push(`|SongInfo|Title:"${doc.title}"|Author:"${doc.author || ''}"|Copyright:"${doc.copyright || ''}"`);
+
+      doc.staffs.forEach((st, idx) => {
+        out.push(`|AddStaff|Name:"${st.name}"|Label:"${st.label || st.name.slice(0, 1)}"`);
+        out.push(`|StaffInstrument|Name:"${st.tone === 'choir' ? 'Choir Aahs' : st.tone === 'strings' ? 'String Ensemble 1' : 'Acoustic Grand Piano'}"|Patch:${st.patch || 0}|Trans:0`);
+        const lyrics = st.items.filter(it => it.kind === 'Note' && it.lyric).map(it => it.lyric).join(' ');
+        if (lyrics) {
+          out.push(`|Lyrics|Placement:Bottom|Align:Standard Rules|Offset:0`);
+          out.push(`|Lyric1|Text:"${lyrics}\\r\\n"`);
+        }
+        out.push(`|Clef|Type:${st.clef || 'Treble'}`);
+        if (st.key) out.push(`|Key|Signature:${st.key}`);
+        out.push(`|TimeSig|Signature:${st.timeSig || doc.timeSig}`);
+        if (idx === 0) out.push(`|Tempo|Tempo:${doc.bpm}|Pos:7`);
+
+        st.items.forEach(it => {
+          if (it.kind === 'Bar') {
+            out.push('|Bar');
+          } else if (it.kind === 'Rest') {
+            out.push(`|Rest|Dur:${it.dur}${it.dotted ? ',Dotted' : ''}`);
+          } else {
+            out.push(`|Note|Dur:${it.dur}${it.dotted ? ',Dotted' : ''}|Pos:${it.acc || ''}${it.pos}`);
+          }
+        });
+      });
+
+      out.push('!NoteWorthyComposer-End');
+      return out.join('\n');
+    }
+
+    // =========================================================================
+    // 3. PITCH & MUSIC THEORY CONVERSION
+    // =========================================================================
+    // In NWC: Pos:0 is the middle line of the staff!
+    // Treble: Pos 0 = B4 (MIDI 71). Bass: Pos 0 = D3 (MIDI 50).
+    const TREBLE_SCALE = [0, 2, 4, 5, 7, 9, 11]; // C D E F G A B
+    const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+    function nwcPosToMidi(pos, clef, keySig, acc, transposeSemitones = 0) {
+      // Treble Pos 0 = B4 (diatonic index 6 + 4*7 = 34, MIDI 71)
+      // Bass Pos 0 = D3 (diatonic index 1 + 3*7 = 22, MIDI 50)
+      const baseDiatonic = clef === 'Bass' ? 22 : 34;
+      const dIdx = baseDiatonic + pos;
+      const octave = Math.floor(dIdx / 7);
+      const step = ((dIdx % 7) + 7) % 7; // 0=C..6=B
+      let midi = (octave + 1) * 12 + TREBLE_SCALE[step];
+
+      const stepLetters = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+      const letter = stepLetters[step];
+
+      if (acc === '#') midi += 1;
+      else if (acc === 'b') midi -= 1;
+      else if (acc === 'n') { /* natural overrides keySig */ }
+      else if (keySig) {
+        if (keySig.includes(letter + '#')) midi += 1;
+        else if (keySig.includes(letter + 'b')) midi -= 1;
+      }
+
+      return Math.max(21, Math.min(108, midi + transposeSemitones));
+    }
+
+    function midiToFreq(midi) {
+      return 440 * Math.pow(2, (midi - 69) / 12);
+    }
+
+    function midiToName(midi) {
+      const oct = Math.floor(midi / 12) - 1;
+      return NOTE_NAMES[((midi % 12) + 12) % 12] + oct;
+    }
+
+    // =========================================================================
+    // 4. APPLICATION STATE
+    // =========================================================================
+    let state = {
+      doc: null,
+      zoom: 1,
+      transpose: 0,
+      metronome: false,
+      isPlaying: false,
+      playBeat: 0,
+      totalBeats: 0,
+      selected: null, // { staffIdx, itemIdx }
+      renderedNoteBoxes: [] // { staffIdx, itemIdx, x, y, w, h, beatStart }
+    };
+
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const cls = {
+        info: 'bg-slate-900/95 border-blue-500/60 text-blue-100',
+        warn: 'bg-amber-950/95 border-amber-500/60 text-amber-100',
+        error: 'bg-rose-950/95 border-rose-500/60 text-rose-100'
+      }[type];
+      const div = document.createElement('div');
+      div.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border text-xs font-medium shadow-xl backdrop-blur ${cls}`;
+      div.textContent = msg;
+      container.appendChild(div);
+      setTimeout(() => {
+        div.style.opacity = '0';
+        setTimeout(() => div.remove(), 300);
+      }, 2800);
+    }
+
+    function computeTimeline() {
+      let maxBeats = 0;
+      state.doc.staffs.forEach(st => {
+        let b = 0;
+        st.items.forEach(it => {
+          if (it.kind !== 'Bar') b += it.beats;
+        });
+        if (b > maxBeats) maxBeats = b;
+      });
+      state.totalBeats = Math.max(1, maxBeats);
+    }
+
+    // =========================================================================
+    // 5. SHEET MUSIC SVG RENDERER
+    // =========================================================================
+    function renderScore() {
+      const svg = document.getElementById('score-svg');
+      const doc = state.doc;
+      computeTimeline();
+
+      const staffCount = doc.staffs.length;
+      const lineSpacing = 8 * state.zoom;
+      const staffHeight = lineSpacing * 4;
+      const staffGap = 72 * state.zoom;
+      const topMargin = 38 * state.zoom;
+      const leftMargin = 54 * state.zoom;
+      const pxPerBeat = 38 * state.zoom;
+
+      const totalWidth = Math.max(380, leftMargin + state.totalBeats * pxPerBeat + 60);
+      const totalHeight = topMargin + staffCount * (staffHeight + staffGap);
+
+      svg.setAttribute('width', totalWidth);
+      svg.setAttribute('height', totalHeight);
+
+      let html = '';
+      state.renderedNoteBoxes = [];
+
+      doc.staffs.forEach((st, sIdx) => {
+        const yTop = topMargin + sIdx * (staffHeight + staffGap);
+        const yMid = yTop + lineSpacing * 2; // Pos 0
+
+        // Staff Name
+        html += `<text x="8" y="${yTop + 14}" font-size="${10 * state.zoom}" font-weight="700" fill="#1e293b">${st.label || st.name.slice(0, 3)}</text>`;
+
+        // 5 Staff Lines
+        for (let l = 0; l < 5; l++) {
+          const ly = yTop + l * lineSpacing;
+          html += `<line x1="28" y1="${ly}" x2="${totalWidth - 16}" y2="${ly}" stroke="#64748b" stroke-width="1" />`;
+        }
+
+        // Clef Symbol
+        const clefChar = st.clef === 'Bass' ? '𝄢' : '𝄞';
+        html += `<text x="30" y="${yMid + (st.clef === 'Bass' ? 8 : 12) * state.zoom}" font-size="${(st.clef === 'Bass' ? 24 : 32) * state.zoom}" fill="#0f172a">${clefChar}</text>`;
+
+        // Draw Items
+        let curBeat = 0;
+        st.items.forEach((it, iIdx) => {
+          const x = leftMargin + curBeat * pxPerBeat;
+          if (it.kind === 'Bar') {
+            html += `<line x1="${x}" y1="${yTop}" x2="${x}" y2="${yTop + staffHeight}" stroke="#334155" stroke-width="1.4" />`;
+            return;
+          }
+
+          const isSelected = state.selected && state.selected.staffIdx === sIdx && state.selected.itemIdx === iIdx;
+          const isCurrentPlay = state.isPlaying && state.playBeat >= curBeat && state.playBeat < curBeat + it.beats;
+
+          if (it.kind === 'Rest') {
+            const ry = yMid + 4 * state.zoom;
+            const sym = it.dur === 'Whole' || it.dur === 'Half' ? '𝄻' : it.dur === '8th' ? '𝄾' : '𝄽';
+            html += `<g data-s="${sIdx}" data-i="${iIdx}" class="cursor-pointer">
+              <rect x="${x - 8}" y="${yTop - 6}" width="${20 * state.zoom}" height="${staffHeight + 12}" fill="${isSelected ? 'rgba(59,130,246,0.18)' : 'transparent'}" rx="4" />
+              <text x="${x}" y="${ry}" font-size="${20 * state.zoom}" fill="${isSelected ? '#2563eb' : '#334155'}">${sym}</text>
+            </g>`;
+          } else {
+            const ny = yMid - it.pos * (lineSpacing / 2);
+            const rX = 5.2 * state.zoom;
+            const rY = 3.8 * state.zoom;
+            const isHollow = it.dur === 'Whole' || it.dur === 'Half';
+            const hasStem = it.dur !== 'Whole';
+            const fillColor = isCurrentPlay ? '#ef4444' : isSelected ? '#2563eb' : '#0f172a';
+
+            // Ledger lines if outside staff
+            let ledgers = '';
+            if (it.pos <= -6) {
+              for (let p = -6; p >= it.pos; p -= 2) {
+                const ly = yMid - p * (lineSpacing / 2);
+                ledgers += `<line x1="${x - 8 * state.zoom}" y1="${ly}" x2="${x + 8 * state.zoom}" y2="${ly}" stroke="#475569" stroke-width="1" />`;
+              }
+            } else if (it.pos >= 6) {
+              for (let p = 6; p <= it.pos; p += 2) {
+                const ly = yMid - p * (lineSpacing / 2);
+                ledgers += `<line x1="${x - 8 * state.zoom}" y1="${ly}" x2="${x + 8 * state.zoom}" y2="${ly}" stroke="#475569" stroke-width="1" />`;
+              }
+            }
+
+            // Accidental
+            let accHtml = '';
+            if (it.acc) {
+              const accChar = it.acc === '#' ? '♯' : it.acc === 'b' ? '♭' : '♮';
+              accHtml = `<text x="${x - 13 * state.zoom}" y="${ny + 4 * state.zoom}" font-size="${13 * state.zoom}" fill="${fillColor}">${accChar}</text>`;
+            }
+
+            // Stem & Flag
+            let stemHtml = '';
+            if (hasStem) {
+              const stemUp = it.pos < 0;
+              const sx = stemUp ? x + rX - 0.8 : x - rX + 0.8;
+              const sy2 = stemUp ? ny - 26 * state.zoom : ny + 26 * state.zoom;
+              stemHtml += `<line x1="${sx}" y1="${ny}" x2="${sx}" y2="${sy2}" stroke="${fillColor}" stroke-width="1.4" />`;
+              if (it.dur === '8th' || it.dur === '16th') {
+                const dir = stemUp ? 1 : -1;
+                stemHtml += `<path d="M ${sx} ${sy2} Q ${sx + 8 * state.zoom} ${sy2 + 8 * dir * state.zoom} ${sx + 4 * state.zoom} ${sy2 + 16 * dir * state.zoom}" fill="none" stroke="${fillColor}" stroke-width="1.6" />`;
+              }
+            }
+
+            // Dot
+            const dotHtml = it.dotted ? `<circle cx="${x + rX + 4 * state.zoom}" cy="${ny}" r="${1.8 * state.zoom}" fill="${fillColor}" />` : '';
+
+            // Lyric
+            const lyricHtml = it.lyric ? `<text x="${x}" y="${yTop + staffHeight + 20 * state.zoom}" text-anchor="middle" font-size="${10 * state.zoom}" fill="#1e293b">${it.lyric}</text>` : '';
+
+            html += `<g data-s="${sIdx}" data-i="${iIdx}" class="cursor-pointer">
+              <rect x="${x - 10}" y="${yTop - 10}" width="${24 * state.zoom}" height="${staffHeight + 20}" fill="${isSelected ? 'rgba(59,130,246,0.16)' : isCurrentPlay ? 'rgba(239,68,68,0.12)' : 'transparent'}" rx="5" />
+              ${ledgers}
+              ${accHtml}
+              <ellipse cx="${x}" cy="${ny}" rx="${rX}" ry="${rY}" transform="rotate(-18 ${x} ${ny})" fill="${isHollow ? '#fffdf7' : fillColor}" stroke="${fillColor}" stroke-width="1.6" />
+              ${stemHtml}
+              ${dotHtml}
+              ${lyricHtml}
+            </g>`;
+          }
+
+          state.renderedNoteBoxes.push({ staffIdx: sIdx, itemIdx: iIdx, x, beatStart: curBeat });
+          curBeat += it.beats;
+        });
+      });
+
+      // Playhead Line
+      if (state.isPlaying || state.playBeat > 0) {
+        const px = leftMargin + state.playBeat * pxPerBeat;
+        html += `<line id="playhead-line" x1="${px}" y1="12" x2="${px}" y2="${totalHeight - 10}" stroke="#ef4444" stroke-width="2" stroke-dasharray="4,2" />`;
+      }
+
+      svg.innerHTML = html;
+
+      // Update Header & Seek UI
+      document.getElementById('header-title').textContent = doc.title;
+      document.getElementById('header-subtitle').textContent = `${doc.timeSig} · ♩=${doc.bpm} · ${doc.staffs.length}파트`;
+      document.getElementById('label-bpm').textContent = `${doc.bpm} BPM`;
+      document.getElementById('label-transpose').textContent = state.transpose > 0 ? `+${state.transpose}` : `${state.transpose}`;
+
+      const beatsPerMeasure = parseInt((doc.timeSig || '4/4').split('/')[0], 10) || 4;
+      const curMeasure = Math.floor(state.playBeat / beatsPerMeasure) + 1;
+      const totalMeasures = Math.max(1, Math.ceil(state.totalBeats / beatsPerMeasure));
+      document.getElementById('player-measure-label').textContent = `${curMeasure} / ${totalMeasures} 마디`;
+      document.getElementById('slider-seek').value = Math.round((state.playBeat / state.totalBeats) * 100);
+    }
+
+    // =========================================================================
+    // 6. WEB AUDIO POLYPHONIC SYNTH ENGINE
+    // =========================================================================
+    let audioCtx = null;
+    let playTimer = null;
+    let lastTickTime = 0;
+    let scheduledIdxPerStaff = [];
+
+    function ensureAudio() {
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new Ctx();
+      }
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+
+    function playTone(freq, durationSec, volume, toneType) {
+      if (!audioCtx || volume <= 0.01) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+
+      if (toneType === 'choir') osc.type = 'triangle';
+      else if (toneType === 'strings') osc.type = 'sawtooth';
+      else if (toneType === 'organ') osc.type = 'square';
+      else osc.type = 'triangle';
+
+      osc.frequency.setValueAtTime(freq, now);
+
+      const peak = volume * (toneType === 'strings' || toneType === 'organ' ? 0.14 : 0.25);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(peak, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + Math.max(0.08, durationSec * 0.92));
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + durationSec);
+    }
+
+    function playMetronomeClick(accent) {
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(accent ? 1200 : 880, now);
+      gain.gain.setValueAtTime(0.15, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.045);
+    }
+
+    function startPlayback() {
+      ensureAudio();
+      state.isPlaying = true;
+      document.getElementById('icon-play').setAttribute('data-lucide', 'pause');
+      lucide.createIcons();
+
+      const anySolo = state.doc.staffs.some(s => s.solo);
+      scheduledIdxPerStaff = state.doc.staffs.map(st => {
+        let b = 0;
+        for (let i = 0; i < st.items.length; i++) {
+          if (st.items[i].kind === 'Bar') continue;
+          if (b + st.items[i].beats > state.playBeat) return i;
+          b += st.items[i].beats;
+        }
+        return st.items.length;
+      });
+
+      let lastMetroBeat = Math.floor(state.playBeat) - 1;
+      lastTickTime = performance.now();
+
+      if (playTimer) clearInterval(playTimer);
+      playTimer = setInterval(() => {
+        const now = performance.now();
+        const dtSec = (now - lastTickTime) / 1000;
+        lastTickTime = now;
+
+        const beatsPerSec = state.doc.bpm / 60;
+        state.playBeat += dtSec * beatsPerSec;
+
+        if (state.metronome) {
+          const curWholeBeat = Math.floor(state.playBeat);
+          if (curWholeBeat > lastMetroBeat) {
+            lastMetroBeat = curWholeBeat;
+            const beatsPerMeasure = parseInt((state.doc.timeSig || '4/4').split('/')[0], 10) || 4;
+            playMetronomeClick(curWholeBeat % beatsPerMeasure === 0);
+          }
+        }
+
+        // Trigger notes for each staff
+        state.doc.staffs.forEach((st, sIdx) => {
+          const audible = anySolo ? st.solo : !st.muted;
+          let b = 0;
+          for (let i = 0; i < st.items.length; i++) {
+            const it = st.items[i];
+            if (it.kind === 'Bar') continue;
+            if (i >= scheduledIdxPerStaff[sIdx] && state.playBeat >= b) {
+              scheduledIdxPerStaff[sIdx] = i + 1;
+              if (it.kind === 'Note' && audible) {
+                const midi = nwcPosToMidi(it.pos, st.clef, st.key, it.acc, state.transpose);
+                playTone(midiToFreq(midi), it.beats / beatsPerSec, st.volume, st.tone);
+              }
+            }
+            b += it.beats;
+          }
+        });
+
+        if (state.playBeat >= state.totalBeats) {
+          stopPlayback();
+          return;
+        }
+        renderScore();
+      }, 45);
+    }
+
+    function pausePlayback() {
+      state.isPlaying = false;
+      if (playTimer) {
+        clearInterval(playTimer);
+        playTimer = null;
+      }
+      document.getElementById('icon-play').setAttribute('data-lucide', 'play');
+      lucide.createIcons();
+      renderScore();
+    }
+
+    function stopPlayback() {
+      pausePlayback();
+      state.playBeat = 0;
+      renderScore();
+    }
+
+    // =========================================================================
+    // 7. MIXER & NOTE SELECTION UI
+    // =========================================================================
+    function renderMixer() {
+      const list = document.getElementById('mixer-list');
+      list.innerHTML = state.doc.staffs.map((st, idx) => `
+        <div class="bg-[#161c29] rounded-2xl p-3.5 border border-slate-800 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-white">${st.name}</h3>
+              <span class="text-[10px] text-slate-400">${st.clef} 음자리표 · ${st.items.filter(x => x.kind !== 'Bar').length}음표</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button data-mute="${idx}" class="w-8 h-8 rounded-lg text-xs font-extrabold ${st.muted ? 'bg-rose-600 text-white' : 'bg-slate-800 text-slate-300 border border-slate-700'}">M</button>
+              <button data-solo="${idx}" class="w-8 h-8 rounded-lg text-xs font-extrabold ${st.solo ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300 border border-slate-700'}">S</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-12 gap-2 items-center">
+            <select data-tone="${idx}" class="col-span-5 bg-[#0b0e14] border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-200">
+              <option value="piano" ${st.tone === 'piano' ? 'selected' : ''}>피아노</option>
+              <option value="choir" ${st.tone === 'choir' ? 'selected' : ''}>합창 (Choir)</option>
+              <option value="strings" ${st.tone === 'strings' ? 'selected' : ''}>스트링</option>
+              <option value="organ" ${st.tone === 'organ' ? 'selected' : ''}>오르간</option>
+            </select>
+            <div class="col-span-7 flex items-center gap-2">
+              <i data-lucide="volume-2" class="w-3.5 h-3.5 text-slate-400"></i>
+              <input data-vol="${idx}" type="range" min="0" max="1" step="0.05" value="${st.volume}" class="w-full accent-blue-500 h-1.5 bg-slate-800 rounded-lg" />
+            </div>
+          </div>
+        </div>
+      `).join('');
+      lucide.createIcons();
+    }
+
+    function updateSelectedNoteInfo() {
+      const infoEl = document.getElementById('selected-note-info');
+      const lyricInput = document.getElementById('input-note-lyric');
+      if (!state.selected) {
+        infoEl.textContent = '악보에서 음표를 터치하세요';
+        lyricInput.value = '';
+        return;
+      }
+      const st = state.doc.staffs[state.selected.staffIdx];
+      const it = st?.items[state.selected.itemIdx];
+      if (!it || it.kind === 'Bar') {
+        infoEl.textContent = '악보에서 음표를 터치하세요';
+        lyricInput.value = '';
+        return;
+      }
+      if (it.kind === 'Rest') {
+        infoEl.textContent = `${st.name} · ${it.dur}${it.dotted ? '.' : ''} 쉼표`;
+        lyricInput.value = '';
+      } else {
+        const midi = nwcPosToMidi(it.pos, st.clef, st.key, it.acc, state.transpose);
+        infoEl.textContent = `${st.name} · ${midiToName(midi)} (${it.dur}${it.dotted ? '.' : ''})`;
+        lyricInput.value = it.lyric || '';
+      }
+    }
+
+    function syncCodeTextarea() {
+      document.getElementById('textarea-nwctxt').value = serializeNwctxt(state.doc);
+    }
+
+    // =========================================================================
+    // 8. FILE OPEN (.NWC / .NWCTXT) & EXPORT (.NWC / .NWCTXT / .MID)
+    // =========================================================================
+    function loadScoreFromText(text, filename = '') {
+      state.doc = parseNwctxt(text);
+      state.playBeat = 0;
+      state.selected = null;
+      stopPlayback();
+      renderScore();
+      renderMixer();
+      updateSelectedNoteInfo();
+      syncCodeTextarea();
+      if (filename) showToast(`${filename} 파일을 열었습니다.`);
+    }
+
+    function handleFileUpload(file) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const buf = new Uint8Array(e.target.result);
+        const header5 = String.fromCharCode(...buf.slice(0, 5));
+
+        if (header5.startsWith('[NWZ]')) {
+          try {
+            // [NWZ]\0 followed by zlib stream (starts around byte 6)
+            let zlibStart = 6;
+            for (let i = 4; i < Math.min(20, buf.length); i++) {
+              if (buf[i] === 0x78) { zlibStart = i; break; }
+            }
+            const inflated = window.pako.inflate(buf.slice(zlibStart), { to: 'string' });
+            loadScoreFromText(inflated, file.name);
+          } catch (err) {
+            showToast('NWC 압축 해제 중 오류가 발생했습니다.', 'error');
+          }
+        } else if (header5.startsWith('[Note')) {
+          showToast('구형 NWC 1.x 바이너리 파일입니다. PC NWC에서 NWCTXT로 저장하거나 2.75 .nwc로 저장해 주세요.', 'warn');
+        } else {
+          const decoder = new TextDecoder('utf-8');
+          const txt = decoder.decode(buf);
+          loadScoreFromText(txt, file.name);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function buildMidiBytes(doc) {
+      const ppq = 480;
+      const trackEvents = [];
+
+      // Tempo Meta Event
+      const usPerBeat = Math.round(60000000 / (doc.bpm || 96));
+      trackEvents.push({ tick: 0, bytes: [0xff, 0x51, 0x03, (usPerBeat >> 16) & 0xff, (usPerBeat >> 8) & 0xff, usPerBeat & 0xff] });
+
+      doc.staffs.forEach((st, ch) => {
+        const channel = ch % 16;
+        trackEvents.push({ tick: 0, bytes: [0xc0 | channel, (st.patch || 0) & 0x7f] });
+        let curTick = 0;
+        st.items.forEach(it => {
+          if (it.kind === 'Bar') return;
+          const durTicks = Math.round(it.beats * ppq);
+          if (it.kind === 'Note') {
+            const midi = nwcPosToMidi(it.pos, st.clef, st.key, it.acc, state.transpose);
+            trackEvents.push({ tick: curTick, bytes: [0x90 | channel, midi, 96] });
+            trackEvents.push({ tick: curTick + Math.max(10, durTicks - 10), bytes: [0x80 | channel, midi, 0] });
+          }
+          curTick += durTicks;
+        });
+      });
+
+      trackEvents.sort((a, b) => a.tick - b.tick);
+
+      const bytes = [];
+      const writeVarLen = (v) => {
+        let buf = [v & 0x7f];
+        while ((v >>= 7) > 0) buf.unshift((v & 0x7f) | 0x80);
+        bytes.push(...buf);
+      };
+
+      let lastTick = 0;
+      trackEvents.forEach(ev => {
+        writeVarLen(Math.max(0, ev.tick - lastTick));
+        lastTick = ev.tick;
+        bytes.push(...ev.bytes);
+      });
+      // End of track
+      bytes.push(0x00, 0xff, 0x2f, 0x00);
+
+      const len = bytes.length;
+      const header = [
+        0x4d, 0x54, 0x68, 0x64, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x01, (ppq >> 8) & 0xff, ppq & 0xff,
+        0x4d, 0x54, 0x72, 0x6b, (len >> 24) & 0xff, (len >> 16) & 0xff, (len >> 8) & 0xff, len & 0xff
+      ];
+      return new Uint8Array([...header, ...bytes]);
+    }
+
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // =========================================================================
+    // 9. EVENT WIRING
+    // =========================================================================
+    function initEvents() {
+      // Tabs
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.tab;
+          document.querySelectorAll('main > section').forEach(s => s.classList.add('hidden'));
+          document.getElementById(target).classList.remove('hidden');
+          document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          if (target === 'view-code') syncCodeTextarea();
+        });
+      });
+
+      // File Open
+      document.getElementById('input-open-nwc').addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (file) handleFileUpload(file);
+        e.target.value = '';
+      });
+
+      // Samples
+      document.querySelectorAll('[data-sample]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          loadScoreFromText(SAMPLES[btn.dataset.sample], btn.textContent);
+        });
+      });
+
+      // Transport
+      document.getElementById('btn-play').addEventListener('click', () => {
+        if (state.isPlaying) pausePlayback();
+        else startPlayback();
+      });
+      document.getElementById('btn-stop').addEventListener('click', stopPlayback);
+
+      document.getElementById('btn-metronome').addEventListener('click', (e) => {
+        state.metronome = !state.metronome;
+        e.currentTarget.className = state.metronome
+          ? 'px-2.5 h-9 rounded-xl bg-blue-600/30 text-blue-200 border border-blue-500 text-xs font-semibold flex items-center gap-1 transition'
+          : 'px-2.5 h-9 rounded-xl bg-slate-800 text-slate-300 border border-slate-700 text-xs font-semibold flex items-center gap-1 transition';
+      });
+
+      document.getElementById('slider-seek').addEventListener('input', (e) => {
+        state.playBeat = (parseInt(e.target.value, 10) / 100) * state.totalBeats;
+        renderScore();
+      });
+
+      document.getElementById('btn-bpm-minus').addEventListener('click', () => {
+        state.doc.bpm = Math.max(40, state.doc.bpm - 4);
+        renderScore();
+      });
+      document.getElementById('btn-bpm-plus').addEventListener('click', () => {
+        state.doc.bpm = Math.min(220, state.doc.bpm + 4);
+        renderScore();
+      });
+      document.getElementById('btn-trans-minus').addEventListener('click', () => {
+        state.transpose = Math.max(-12, state.transpose - 1);
+        renderScore();
+        updateSelectedNoteInfo();
+      });
+      document.getElementById('btn-trans-plus').addEventListener('click', () => {
+        state.transpose = Math.min(12, state.transpose + 1);
+        renderScore();
+        updateSelectedNoteInfo();
+      });
+
+      // Zoom
+      document.getElementById('btn-zoom-in').addEventListener('click', () => {
+        state.zoom = Math.min(1.5, +(state.zoom + 0.1).toFixed(1));
+        document.getElementById('label-zoom').textContent = Math.round(state.zoom * 100) + '%';
+        renderScore();
+      });
+      document.getElementById('btn-zoom-out').addEventListener('click', () => {
+        state.zoom = Math.max(0.7, +(state.zoom - 0.1).toFixed(1));
+        document.getElementById('label-zoom').textContent = Math.round(state.zoom * 100) + '%';
+        renderScore();
+      });
+
+      // Score SVG Click (Select Note + Seek)
+      document.getElementById('score-svg').addEventListener('click', (e) => {
+        const g = e.target.closest('g[data-s]');
+        if (!g) return;
+        const sIdx = parseInt(g.dataset.s, 10);
+        const iIdx = parseInt(g.dataset.i, 10);
+        state.selected = { staffIdx: sIdx, itemIdx: iIdx };
+
+        const box = state.renderedNoteBoxes.find(b => b.staffIdx === sIdx && b.itemIdx === iIdx);
+        if (box && !state.isPlaying) state.playBeat = box.beatStart;
+
+        // Preview tone on tap
+        const st = state.doc.staffs[sIdx];
+        const it = st.items[iIdx];
+        if (it && it.kind === 'Note') {
+          ensureAudio();
+          const midi = nwcPosToMidi(it.pos, st.clef, st.key, it.acc, state.transpose);
+          playTone(midiToFreq(midi), 0.35, st.volume, st.tone);
+        }
+
+        renderScore();
+        updateSelectedNoteInfo();
+      });
+
+      // Note Editing Controls
+      const getSelItem = () => {
+        if (!state.selected) {
+          showToast('먼저 악보에서 수정할 음표를 터치하세요.', 'warn');
+          return null;
+        }
+        return state.doc.staffs[state.selected.staffIdx].items[state.selected.itemIdx];
+      };
+
+      document.getElementById('btn-pitch-up').addEventListener('click', () => {
+        const it = getSelItem();
+        if (!it || it.kind !== 'Note') return;
+        it.pos = Math.min(12, it.pos + 1);
+        ensureAudio();
+        const st = state.doc.staffs[state.selected.staffIdx];
+        playTone(midiToFreq(nwcPosToMidi(it.pos, st.clef, st.key, it.acc, state.transpose)), 0.3, st.volume, st.tone);
+        renderScore();
+        updateSelectedNoteInfo();
+      });
+
+      document.getElementById('btn-pitch-down').addEventListener('click', () => {
+        const it = getSelItem();
+        if (!it || it.kind !== 'Note') return;
+        it.pos = Math.max(-12, it.pos - 1);
+        ensureAudio();
+        const st = state.doc.staffs[state.selected.staffIdx];
+        playTone(midiToFreq(nwcPosToMidi(it.pos, st.clef, st.key, it.acc, state.transpose)), 0.3, st.volume, st.tone);
+        renderScore();
+        updateSelectedNoteInfo();
+      });
+
+      document.getElementById('btn-toggle-dot').addEventListener('click', () => {
+        const it = getSelItem();
+        if (!it) return;
+        it.dotted = !it.dotted;
+        it.beats = (DUR_BEATS[it.dur] || 1) * (it.dotted ? 1.5 : 1);
+        renderScore();
+        updateSelectedNoteInfo();
+      });
+
+      document.getElementById('btn-toggle-rest').addEventListener('click', () => {
+        const it = getSelItem();
+        if (!it) return;
+        it.kind = it.kind === 'Rest' ? 'Note' : 'Rest';
+        renderScore();
+        updateSelectedNoteInfo();
+      });
+
+      document.getElementById('btn-delete-note').addEventListener('click', () => {
+        if (!state.selected) return;
+        const st = state.doc.staffs[state.selected.staffIdx];
+        st.items.splice(state.selected.itemIdx, 1);
+        state.selected = null;
+        renderScore();
+        updateSelectedNoteInfo();
+      });
+
+      document.getElementById('btn-add-note-after').addEventListener('click', () => {
+        const sIdx = state.selected ? state.selected.staffIdx : 0;
+        const st = state.doc.staffs[sIdx];
+        const insertAt = state.selected ? state.selected.itemIdx + 1 : st.items.length;
+        const newNote = { kind: 'Note', dur: '4th', dotted: false, beats: 1, pos: 0, acc: '', lyric: '' };
+        st.items.splice(insertAt, 0, newNote);
+        state.selected = { staffIdx: sIdx, itemIdx: insertAt };
+        renderScore();
+        updateSelectedNoteInfo();
+      });
+
+      document.querySelectorAll('.dur-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const it = getSelItem();
+          if (!it) return;
+          it.dur = btn.dataset.dur;
+          it.beats = (DUR_BEATS[it.dur] || 1) * (it.dotted ? 1.5 : 1);
+          renderScore();
+          updateSelectedNoteInfo();
+        });
+      });
+
+      document.querySelectorAll('.acc-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const it = getSelItem();
+          if (!it || it.kind !== 'Note') return;
+          it.acc = btn.dataset.acc;
+          renderScore();
+          updateSelectedNoteInfo();
+        });
+      });
+
+      document.getElementById('input-note-lyric').addEventListener('input', (e) => {
+        if (!state.selected) return;
+        const it = state.doc.staffs[state.selected.staffIdx].items[state.selected.itemIdx];
+        if (it && it.kind === 'Note') {
+          it.lyric = e.target.value;
+          renderScore();
+        }
+      });
+
+      // Mixer Delegation
+      document.getElementById('mixer-list').addEventListener('click', (e) => {
+        const mBtn = e.target.closest('[data-mute]');
+        if (mBtn) {
+          const idx = parseInt(mBtn.dataset.mute, 10);
+          state.doc.staffs[idx].muted = !state.doc.staffs[idx].muted;
+          renderMixer();
+          return;
+        }
+        const sBtn = e.target.closest('[data-solo]');
+        if (sBtn) {
+          const idx = parseInt(sBtn.dataset.solo, 10);
+          state.doc.staffs[idx].solo = !state.doc.staffs[idx].solo;
+          renderMixer();
+        }
+      });
+
+      document.getElementById('mixer-list').addEventListener('change', (e) => {
+        if (e.target.dataset.tone !== undefined) {
+          const idx = parseInt(e.target.dataset.tone, 10);
+          state.doc.staffs[idx].tone = e.target.value;
+        }
+      });
+
+      document.getElementById('mixer-list').addEventListener('input', (e) => {
+        if (e.target.dataset.vol !== undefined) {
+          const idx = parseInt(e.target.dataset.vol, 10);
+          state.doc.staffs[idx].volume = parseFloat(e.target.value);
+        }
+      });
+
+      document.getElementById('btn-add-staff').addEventListener('click', () => {
+        const n = state.doc.staffs.length + 1;
+        state.doc.staffs.push({
+          name: `Part ${n}`,
+          label: `P${n}`,
+          clef: 'Treble',
+          key: state.doc.staffs[0]?.key || '',
+          timeSig: state.doc.timeSig,
+          patch: 0,
+          muted: false,
+          solo: false,
+          volume: 0.85,
+          tone: 'piano',
+          items: [
+            { kind: 'Note', dur: '4th', dotted: false, beats: 1, pos: 0, acc: '', lyric: '' },
+            { kind: 'Bar' }
+          ]
+        });
+        renderMixer();
+        renderScore();
+        showToast(`Part ${n} 파트가 추가되었습니다.`);
+      });
+
+      // NWCTXT Code Apply
+      document.getElementById('btn-apply-nwctxt').addEventListener('click', () => {
+        const txt = document.getElementById('textarea-nwctxt').value;
+        loadScoreFromText(txt);
+        showToast('수정한 NWCTXT 코드가 악보에 반영되었습니다.');
+      });
+
+      // Export Modal
+      const expModal = document.getElementById('modal-export');
+      document.getElementById('btn-open-export').addEventListener('click', () => expModal.classList.remove('hidden'));
+      document.getElementById('btn-close-export').addEventListener('click', () => expModal.classList.add('hidden'));
+
+      document.getElementById('btn-dl-nwctxt').addEventListener('click', () => {
+        const txt = serializeNwctxt(state.doc);
+        downloadBlob(new Blob([txt], { type: 'text/plain;charset=utf-8' }), `${state.doc.title}.nwctxt`);
+        expModal.classList.add('hidden');
+        showToast('.nwctxt 파일이 저장되었습니다.');
+      });
+
+      document.getElementById('btn-dl-nwc').addEventListener('click', () => {
+        const txt = serializeNwctxt(state.doc);
+        const compressed = window.pako.deflate(new TextEncoder().encode(txt));
+        const header = new Uint8Array([0x5b, 0x4e, 0x57, 0x5a, 0x5d, 0x00]); // [NWZ]\0
+        const out = new Uint8Array(header.length + compressed.length);
+        out.set(header, 0);
+        out.set(compressed, header.length);
+        downloadBlob(new Blob([out], { type: 'application/octet-stream' }), `${state.doc.title}.nwc`);
+        expModal.classList.add('hidden');
+        showToast('.nwc 파일이 저장되었습니다.');
+      });
+
+      document.getElementById('btn-dl-midi').addEventListener('click', () => {
+        const midi = buildMidiBytes(state.doc);
+        downloadBlob(new Blob([midi], { type: 'audio/midi' }), `${state.doc.title}.mid`);
+        expModal.classList.add('hidden');
+        showToast('.mid (MIDI) 파일이 저장되었습니다.');
+      });
+
+      // Song Info Modal
+      const infoModal = document.getElementById('modal-songinfo');
+      document.getElementById('btn-edit-songinfo').addEventListener('click', () => {
+        document.getElementById('edit-song-title').value = state.doc.title;
+        document.getElementById('edit-song-author').value = state.doc.author || '';
+        infoModal.classList.remove('hidden');
+      });
+      document.getElementById('btn-close-songinfo').addEventListener('click', () => infoModal.classList.add('hidden'));
+      document.getElementById('form-songinfo').addEventListener('submit', (e) => {
+        e.preventDefault();
+        state.doc.title = document.getElementById('edit-song-title').value.trim() || '제목 없음';
+        state.doc.author = document.getElementById('edit-song-author').value.trim();
+        infoModal.classList.add('hidden');
+        renderScore();
+        showToast('곡 정보가 수정되었습니다.');
+      });
+    }
+
+    // =========================================================================
+    // 10. BOOTSTRAP
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      initEvents();
+      loadScoreFromText(SAMPLES.arirang);
+      lucide.createIcons();
+    });
+  </script>
+</body>
+</html>
