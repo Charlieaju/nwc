@@ -572,8 +572,12 @@
             else if (nm.includes('string') || nm.includes('violin') || nm.includes('cello')) curStaff.tone = 'strings';
             else if (nm.includes('organ')) curStaff.tone = 'organ';
           } else if (type === 'Lyric1') {
-            const txt = (props.Text || '').replace(/\\r\\n/g, ' ').replace(/\r?\n/g, ' ').trim();
-            curLyrics = txt ? txt.split(/\s+/) : [];
+            const txt = (props.Text || '')
+              .replace(/\\r\\n|\\n|\\r/g, ' ')
+              .replace(/\r?\n/g, ' ')
+              .replace(/_/g, ' ')
+              .trim();
+            curLyrics = txt ? txt.split(/\s+/).filter(Boolean) : [];
             lyricIdx = 0;
           } else if (type === 'Clef') {
             curClef = props.Type || 'Treble';
@@ -592,8 +596,9 @@
             const durParts = durStr.split(',');
             const baseDur = durParts[0];
             const dotted = durParts.includes('Dotted');
-            let beats = DUR_BEATS[baseDur] || 1;
-            if (dotted) beats *= 1.5;
+            const isGrace = durParts.includes('Grace');
+            let beats = isGrace ? 0 : (DUR_BEATS[baseDur] || 1);
+            if (dotted && !isGrace) beats *= 1.5;
 
             let posVal = 0;
             let acc = '';
@@ -769,22 +774,85 @@
     }
 
     // =========================================================================
-    // 5. SHEET MUSIC SVG RENDERER
+    // 5. SHEET MUSIC SVG RENDERER (SYNCHRONIZED MEASURE LAYOUT)
     // =========================================================================
+    function splitStaffIntoMeasures(items) {
+      const measures = [];
+      let current = [];
+      items.forEach((it, idx) => {
+        if (it.kind === 'Bar') {
+          measures.push({ items: current, barIdx: idx });
+          current = [];
+        } else {
+          current.push({ item: it, itemIdx: idx });
+        }
+      });
+      if (current.length > 0 || measures.length === 0) {
+        measures.push({ items: current, barIdx: null });
+      }
+      return measures;
+    }
+
     function renderScore() {
       const svg = document.getElementById('score-svg');
       const doc = state.doc;
       computeTimeline();
 
+      const z = state.zoom;
       const staffCount = doc.staffs.length;
-      const lineSpacing = 8 * state.zoom;
+      const lineSpacing = 8 * z;
       const staffHeight = lineSpacing * 4;
-      const staffGap = 72 * state.zoom;
-      const topMargin = 38 * state.zoom;
-      const leftMargin = 54 * state.zoom;
-      const pxPerBeat = 38 * state.zoom;
+      const staffGap = 76 * z;
+      const topMargin = 42 * z;
 
-      const totalWidth = Math.max(380, leftMargin + state.totalBeats * pxPerBeat + 60);
+      // Key signature & Time signature header width
+      const firstKey = doc.staffs[0]?.key || '';
+      const keyCount = firstKey ? firstKey.split(',').filter(Boolean).length : 0;
+      const leftMargin = (76 + keyCount * 9) * z;
+
+      const minNoteStep = 28 * z;
+      const pxPerBeat = 42 * z;
+      const padLeft = 18 * z;
+      const padRight = 18 * z;
+
+      // 1) Split all staffs into synchronized measures
+      const staffMeasures = doc.staffs.map(st => splitStaffIntoMeasures(st.items));
+      const maxMeasures = Math.max(1, ...staffMeasures.map(m => m.length));
+
+      // 2) Compute synchronized width & beat span for each measure
+      const measureLayouts = [];
+      let curX = leftMargin;
+      let curGlobalBeat = 0;
+
+      for (let m = 0; m < maxMeasures; m++) {
+        let maxBeatsInM = 0;
+        let maxItemsInM = 0;
+        staffMeasures.forEach(sm => {
+          const meas = sm[m];
+          if (!meas) return;
+          const bSum = meas.items.reduce((acc, entry) => acc + entry.item.beats, 0);
+          if (bSum > maxBeatsInM) maxBeatsInM = bSum;
+          if (meas.items.length > maxItemsInM) maxItemsInM = meas.items.length;
+        });
+        if (maxBeatsInM <= 0) maxBeatsInM = 1;
+
+        const contentW = Math.max(54 * z, maxBeatsInM * pxPerBeat, maxItemsInM * minNoteStep);
+        const totalW = padLeft + contentW + padRight;
+
+        measureLayouts.push({
+          mIdx: m,
+          startX: curX,
+          endX: curX + totalW,
+          contentStartX: curX + padLeft,
+          contentW,
+          beatStart: curGlobalBeat,
+          beatLen: maxBeatsInM
+        });
+        curX += totalW;
+        curGlobalBeat += maxBeatsInM;
+      }
+
+      const totalWidth = Math.max(400, curX + 36 * z);
       const totalHeight = topMargin + staffCount * (staffHeight + staffGap);
 
       svg.setAttribute('width', totalWidth);
@@ -793,110 +861,164 @@
       let html = '';
       state.renderedNoteBoxes = [];
 
+      // Draw Measure Numbers above top staff
+      measureLayouts.forEach(ml => {
+        html += `<text x="${ml.startX + 4 * z}" y="${topMargin - 16 * z}" font-size="${10 * z}" font-weight="700" fill="#64748b">${ml.mIdx + 1}</text>`;
+      });
+
       doc.staffs.forEach((st, sIdx) => {
         const yTop = topMargin + sIdx * (staffHeight + staffGap);
         const yMid = yTop + lineSpacing * 2; // Pos 0
 
         // Staff Name
-        html += `<text x="8" y="${yTop + 14}" font-size="${10 * state.zoom}" font-weight="700" fill="#1e293b">${st.label || st.name.slice(0, 3)}</text>`;
+        html += `<text x="6" y="${yTop + 14 * z}" font-size="${10 * z}" font-weight="700" fill="#1e293b">${st.label || st.name.slice(0, 3)}</text>`;
 
         // 5 Staff Lines
         for (let l = 0; l < 5; l++) {
           const ly = yTop + l * lineSpacing;
-          html += `<line x1="28" y1="${ly}" x2="${totalWidth - 16}" y2="${ly}" stroke="#64748b" stroke-width="1" />`;
+          html += `<line x1="26" y1="${ly}" x2="${curX}" y2="${ly}" stroke="#64748b" stroke-width="1" />`;
         }
 
         // Clef Symbol
         const clefChar = st.clef === 'Bass' ? '𝄢' : '𝄞';
-        html += `<text x="30" y="${yMid + (st.clef === 'Bass' ? 8 : 12) * state.zoom}" font-size="${(st.clef === 'Bass' ? 24 : 32) * state.zoom}" fill="#0f172a">${clefChar}</text>`;
+        html += `<text x="28" y="${yMid + (st.clef === 'Bass' ? 8 : 12) * z}" font-size="${(st.clef === 'Bass' ? 23 : 30) * z}" fill="#0f172a">${clefChar}</text>`;
 
-        // Draw Items
-        let curBeat = 0;
-        st.items.forEach((it, iIdx) => {
-          const x = leftMargin + curBeat * pxPerBeat;
-          if (it.kind === 'Bar') {
-            html += `<line x1="${x}" y1="${yTop}" x2="${x}" y2="${yTop + staffHeight}" stroke="#334155" stroke-width="1.4" />`;
-            return;
+        // Key Signature Accidentals
+        if (st.key) {
+          const keys = st.key.split(',').filter(Boolean);
+          keys.forEach((k, kIdx) => {
+            const isSharp = k.includes('#');
+            const sym = isSharp ? '♯' : '♭';
+            const kx = (50 + kIdx * 8) * z;
+            const ky = yMid - ((kIdx % 3) - 1) * lineSpacing * 0.7;
+            html += `<text x="${kx}" y="${ky + 4 * z}" font-size="${12 * z}" fill="#0f172a">${sym}</text>`;
+          });
+        }
+
+        // Time Signature (e.g. 4/4, 3/4)
+        const tsParts = (st.timeSig || doc.timeSig || '4/4').split('/');
+        const tsX = (54 + keyCount * 9) * z;
+        html += `<text x="${tsX}" y="${yTop + lineSpacing * 1.7}" font-size="${13 * z}" font-weight="800" fill="#0f172a">${tsParts[0] || '4'}</text>`;
+        html += `<text x="${tsX}" y="${yTop + lineSpacing * 3.7}" font-size="${13 * z}" font-weight="800" fill="#0f172a">${tsParts[1] || '4'}</text>`;
+
+        // Opening Barline
+        html += `<line x1="${leftMargin}" y1="${yTop}" x2="${leftMargin}" y2="${yTop + staffHeight}" stroke="#334155" stroke-width="1.4" />`;
+
+        // Draw Each Synchronized Measure
+        const measures = staffMeasures[sIdx];
+        measureLayouts.forEach((ml, mIdx) => {
+          const meas = measures[mIdx];
+          if (meas && meas.items.length > 0) {
+            let beatInM = 0;
+            const nCount = meas.items.length;
+            let prevX = -999;
+
+            meas.items.forEach((entry, idxInM) => {
+              const it = entry.item;
+              const iIdx = entry.itemIdx;
+
+              // Proportional X within measure, guaranteed minimum spacing from previous note
+              const ratio = ml.beatLen > 0 ? (beatInM / ml.beatLen) : (idxInM / Math.max(1, nCount));
+              let x = ml.contentStartX + ratio * ml.contentW;
+              if (prevX > -900 && x - prevX < minNoteStep * 0.88) {
+                x = prevX + minNoteStep * 0.88;
+              }
+              x = Math.min(x, ml.endX - padRight * 0.65);
+              prevX = x;
+
+              const globalBeat = ml.beatStart + beatInM;
+              const isSelected = state.selected && state.selected.staffIdx === sIdx && state.selected.itemIdx === iIdx;
+              const isCurrentPlay = state.isPlaying && state.playBeat >= globalBeat && state.playBeat < globalBeat + it.beats;
+
+              if (it.kind === 'Rest') {
+                const ry = yMid + 4 * z;
+                const sym = it.dur === 'Whole' || it.dur === 'Half' ? '𝄻' : it.dur === '8th' ? '𝄾' : '𝄽';
+                html += `<g data-s="${sIdx}" data-i="${iIdx}" class="cursor-pointer">
+                  <rect x="${x - 8 * z}" y="${yTop - 6 * z}" width="${20 * z}" height="${staffHeight + 12 * z}" fill="${isSelected ? 'rgba(59,130,246,0.18)' : 'transparent'}" rx="4" />
+                  <text x="${x}" y="${ry}" font-size="${20 * z}" fill="${isSelected ? '#2563eb' : '#334155'}">${sym}</text>
+                </g>`;
+              } else {
+                const ny = yMid - it.pos * (lineSpacing / 2);
+                const rX = 5.0 * z;
+                const rY = 3.6 * z;
+                const isHollow = it.dur === 'Whole' || it.dur === 'Half';
+                const hasStem = it.dur !== 'Whole';
+                const fillColor = isCurrentPlay ? '#ef4444' : isSelected ? '#2563eb' : '#0f172a';
+
+                // Ledger lines
+                let ledgers = '';
+                if (it.pos <= -6) {
+                  for (let p = -6; p >= it.pos; p -= 2) {
+                    const ly = yMid - p * (lineSpacing / 2);
+                    ledgers += `<line x1="${x - 8 * z}" y1="${ly}" x2="${x + 8 * z}" y2="${ly}" stroke="#475569" stroke-width="1" />`;
+                  }
+                } else if (it.pos >= 6) {
+                  for (let p = 6; p <= it.pos; p += 2) {
+                    const ly = yMid - p * (lineSpacing / 2);
+                    ledgers += `<line x1="${x - 8 * z}" y1="${ly}" x2="${x + 8 * z}" y2="${ly}" stroke="#475569" stroke-width="1" />`;
+                  }
+                }
+
+                // Accidental
+                let accHtml = '';
+                if (it.acc) {
+                  const accChar = it.acc === '#' ? '♯' : it.acc === 'b' ? '♭' : '♮';
+                  accHtml = `<text x="${x - 12 * z}" y="${ny + 4 * z}" font-size="${12 * z}" fill="${fillColor}">${accChar}</text>`;
+                }
+
+                // Stem & Flag
+                let stemHtml = '';
+                if (hasStem) {
+                  const stemUp = it.pos < 0;
+                  const sx = stemUp ? x + rX - 0.8 : x - rX + 0.8;
+                  const sy2 = stemUp ? ny - 25 * z : ny + 25 * z;
+                  stemHtml += `<line x1="${sx}" y1="${ny}" x2="${sx}" y2="${sy2}" stroke="${fillColor}" stroke-width="1.4" />`;
+                  if (it.dur === '8th' || it.dur === '16th') {
+                    const dir = stemUp ? 1 : -1;
+                    stemHtml += `<path d="M ${sx} ${sy2} Q ${sx + 7 * z} ${sy2 + 7 * dir * z} ${sx + 3.5 * z} ${sy2 + 15 * dir * z}" fill="none" stroke="${fillColor}" stroke-width="1.6" />`;
+                  }
+                }
+
+                const dotHtml = it.dotted ? `<circle cx="${x + rX + 4 * z}" cy="${ny}" r="${1.8 * z}" fill="${fillColor}" />` : '';
+                const lyricHtml = it.lyric ? `<text x="${x}" y="${yTop + staffHeight + 20 * z}" text-anchor="middle" font-size="${9.5 * z}" fill="#1e293b">${it.lyric}</text>` : '';
+
+                html += `<g data-s="${sIdx}" data-i="${iIdx}" class="cursor-pointer">
+                  <rect x="${x - 10 * z}" y="${yTop - 10 * z}" width="${22 * z}" height="${staffHeight + 20 * z}" fill="${isSelected ? 'rgba(59,130,246,0.16)' : isCurrentPlay ? 'rgba(239,68,68,0.12)' : 'transparent'}" rx="5" />
+                  ${ledgers}
+                  ${accHtml}
+                  <ellipse cx="${x}" cy="${ny}" rx="${rX}" ry="${rY}" transform="rotate(-18 ${x} ${ny})" fill="${isHollow ? '#fffdf7' : fillColor}" stroke="${fillColor}" stroke-width="1.5" />
+                  ${stemHtml}
+                  ${dotHtml}
+                  ${lyricHtml}
+                </g>`;
+              }
+
+              state.renderedNoteBoxes.push({ staffIdx: sIdx, itemIdx: iIdx, x, beatStart: globalBeat });
+              beatInM += it.beats;
+            });
           }
 
-          const isSelected = state.selected && state.selected.staffIdx === sIdx && state.selected.itemIdx === iIdx;
-          const isCurrentPlay = state.isPlaying && state.playBeat >= curBeat && state.playBeat < curBeat + it.beats;
-
-          if (it.kind === 'Rest') {
-            const ry = yMid + 4 * state.zoom;
-            const sym = it.dur === 'Whole' || it.dur === 'Half' ? '𝄻' : it.dur === '8th' ? '𝄾' : '𝄽';
-            html += `<g data-s="${sIdx}" data-i="${iIdx}" class="cursor-pointer">
-              <rect x="${x - 8}" y="${yTop - 6}" width="${20 * state.zoom}" height="${staffHeight + 12}" fill="${isSelected ? 'rgba(59,130,246,0.18)' : 'transparent'}" rx="4" />
-              <text x="${x}" y="${ry}" font-size="${20 * state.zoom}" fill="${isSelected ? '#2563eb' : '#334155'}">${sym}</text>
-            </g>`;
-          } else {
-            const ny = yMid - it.pos * (lineSpacing / 2);
-            const rX = 5.2 * state.zoom;
-            const rY = 3.8 * state.zoom;
-            const isHollow = it.dur === 'Whole' || it.dur === 'Half';
-            const hasStem = it.dur !== 'Whole';
-            const fillColor = isCurrentPlay ? '#ef4444' : isSelected ? '#2563eb' : '#0f172a';
-
-            // Ledger lines if outside staff
-            let ledgers = '';
-            if (it.pos <= -6) {
-              for (let p = -6; p >= it.pos; p -= 2) {
-                const ly = yMid - p * (lineSpacing / 2);
-                ledgers += `<line x1="${x - 8 * state.zoom}" y1="${ly}" x2="${x + 8 * state.zoom}" y2="${ly}" stroke="#475569" stroke-width="1" />`;
-              }
-            } else if (it.pos >= 6) {
-              for (let p = 6; p <= it.pos; p += 2) {
-                const ly = yMid - p * (lineSpacing / 2);
-                ledgers += `<line x1="${x - 8 * state.zoom}" y1="${ly}" x2="${x + 8 * state.zoom}" y2="${ly}" stroke="#475569" stroke-width="1" />`;
-              }
-            }
-
-            // Accidental
-            let accHtml = '';
-            if (it.acc) {
-              const accChar = it.acc === '#' ? '♯' : it.acc === 'b' ? '♭' : '♮';
-              accHtml = `<text x="${x - 13 * state.zoom}" y="${ny + 4 * state.zoom}" font-size="${13 * state.zoom}" fill="${fillColor}">${accChar}</text>`;
-            }
-
-            // Stem & Flag
-            let stemHtml = '';
-            if (hasStem) {
-              const stemUp = it.pos < 0;
-              const sx = stemUp ? x + rX - 0.8 : x - rX + 0.8;
-              const sy2 = stemUp ? ny - 26 * state.zoom : ny + 26 * state.zoom;
-              stemHtml += `<line x1="${sx}" y1="${ny}" x2="${sx}" y2="${sy2}" stroke="${fillColor}" stroke-width="1.4" />`;
-              if (it.dur === '8th' || it.dur === '16th') {
-                const dir = stemUp ? 1 : -1;
-                stemHtml += `<path d="M ${sx} ${sy2} Q ${sx + 8 * state.zoom} ${sy2 + 8 * dir * state.zoom} ${sx + 4 * state.zoom} ${sy2 + 16 * dir * state.zoom}" fill="none" stroke="${fillColor}" stroke-width="1.6" />`;
-              }
-            }
-
-            // Dot
-            const dotHtml = it.dotted ? `<circle cx="${x + rX + 4 * state.zoom}" cy="${ny}" r="${1.8 * state.zoom}" fill="${fillColor}" />` : '';
-
-            // Lyric
-            const lyricHtml = it.lyric ? `<text x="${x}" y="${yTop + staffHeight + 20 * state.zoom}" text-anchor="middle" font-size="${10 * state.zoom}" fill="#1e293b">${it.lyric}</text>` : '';
-
-            html += `<g data-s="${sIdx}" data-i="${iIdx}" class="cursor-pointer">
-              <rect x="${x - 10}" y="${yTop - 10}" width="${24 * state.zoom}" height="${staffHeight + 20}" fill="${isSelected ? 'rgba(59,130,246,0.16)' : isCurrentPlay ? 'rgba(239,68,68,0.12)' : 'transparent'}" rx="5" />
-              ${ledgers}
-              ${accHtml}
-              <ellipse cx="${x}" cy="${ny}" rx="${rX}" ry="${rY}" transform="rotate(-18 ${x} ${ny})" fill="${isHollow ? '#fffdf7' : fillColor}" stroke="${fillColor}" stroke-width="1.6" />
-              ${stemHtml}
-              ${dotHtml}
-              ${lyricHtml}
-            </g>`;
+          // Synchronized Barline at the end of every measure across all staffs
+          const isFinal = mIdx === maxMeasures - 1;
+          html += `<line x1="${ml.endX}" y1="${yTop}" x2="${ml.endX}" y2="${yTop + staffHeight}" stroke="#1e293b" stroke-width="${isFinal ? 2.4 : 1.3}" />`;
+          if (isFinal) {
+            html += `<line x1="${ml.endX - 4 * z}" y1="${yTop}" x2="${ml.endX - 4 * z}" y2="${yTop + staffHeight}" stroke="#1e293b" stroke-width="1.1" />`;
           }
-
-          state.renderedNoteBoxes.push({ staffIdx: sIdx, itemIdx: iIdx, x, beatStart: curBeat });
-          curBeat += it.beats;
         });
       });
 
-      // Playhead Line
+      // Playhead Line mapped to synchronized measure layout
       if (state.isPlaying || state.playBeat > 0) {
-        const px = leftMargin + state.playBeat * pxPerBeat;
-        html += `<line id="playhead-line" x1="${px}" y1="12" x2="${px}" y2="${totalHeight - 10}" stroke="#ef4444" stroke-width="2" stroke-dasharray="4,2" />`;
+        let px = leftMargin;
+        for (const ml of measureLayouts) {
+          if (state.playBeat >= ml.beatStart && state.playBeat <= ml.beatStart + ml.beatLen) {
+            const frac = (state.playBeat - ml.beatStart) / Math.max(0.01, ml.beatLen);
+            px = ml.contentStartX + frac * ml.contentW;
+            break;
+          }
+          px = ml.endX;
+        }
+        html += `<line id="playhead-line" x1="${px}" y1="14" x2="${px}" y2="${totalHeight - 10}" stroke="#ef4444" stroke-width="2" stroke-dasharray="4,2" />`;
       }
 
       svg.innerHTML = html;
@@ -908,10 +1030,9 @@
       document.getElementById('label-transpose').textContent = state.transpose > 0 ? `+${state.transpose}` : `${state.transpose}`;
 
       const beatsPerMeasure = parseInt((doc.timeSig || '4/4').split('/')[0], 10) || 4;
-      const curMeasure = Math.floor(state.playBeat / beatsPerMeasure) + 1;
-      const totalMeasures = Math.max(1, Math.ceil(state.totalBeats / beatsPerMeasure));
-      document.getElementById('player-measure-label').textContent = `${curMeasure} / ${totalMeasures} 마디`;
-      document.getElementById('slider-seek').value = Math.round((state.playBeat / state.totalBeats) * 100);
+      const curMeasure = Math.min(maxMeasures, Math.floor(state.playBeat / beatsPerMeasure) + 1);
+      document.getElementById('player-measure-label').textContent = `${curMeasure} / ${maxMeasures} 마디`;
+      document.getElementById('slider-seek').value = Math.round((state.playBeat / Math.max(1, curGlobalBeat)) * 100);
     }
 
     // =========================================================================
