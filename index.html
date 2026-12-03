@@ -1008,20 +1008,33 @@
       });
 
       // Playhead Line mapped to synchronized measure layout
+      let playheadX = leftMargin;
       if (state.isPlaying || state.playBeat > 0) {
-        let px = leftMargin;
         for (const ml of measureLayouts) {
           if (state.playBeat >= ml.beatStart && state.playBeat <= ml.beatStart + ml.beatLen) {
             const frac = (state.playBeat - ml.beatStart) / Math.max(0.01, ml.beatLen);
-            px = ml.contentStartX + frac * ml.contentW;
+            playheadX = ml.contentStartX + frac * ml.contentW;
             break;
           }
-          px = ml.endX;
+          playheadX = ml.endX;
         }
-        html += `<line id="playhead-line" x1="${px}" y1="14" x2="${px}" y2="${totalHeight - 10}" stroke="#ef4444" stroke-width="2" stroke-dasharray="4,2" />`;
+        html += `<line id="playhead-line" x1="${playheadX}" y1="14" x2="${playheadX}" y2="${totalHeight - 10}" stroke="#ef4444" stroke-width="2" stroke-dasharray="4,2" />`;
       }
 
       svg.innerHTML = html;
+
+      // Auto-scroll score horizontally to follow active measure / playhead
+      if (state.isPlaying || state.forceScrollToPlayhead) {
+        const scrollBox = document.getElementById('score-scroll-box');
+        if (scrollBox) {
+          const viewW = scrollBox.clientWidth;
+          const curLeft = scrollBox.scrollLeft;
+          if (playheadX > curLeft + viewW - 55 * z || playheadX < curLeft + 20 * z) {
+            scrollBox.scrollLeft = Math.max(0, playheadX - 50 * z);
+          }
+        }
+        state.forceScrollToPlayhead = false;
+      }
 
       // Update Header & Seek UI
       document.getElementById('header-title').textContent = doc.title;
@@ -1168,6 +1181,8 @@
     function stopPlayback() {
       pausePlayback();
       state.playBeat = 0;
+      const scrollBox = document.getElementById('score-scroll-box');
+      if (scrollBox) scrollBox.scrollLeft = 0;
       renderScore();
     }
 
@@ -1383,6 +1398,7 @@
 
       document.getElementById('slider-seek').addEventListener('input', (e) => {
         state.playBeat = (parseInt(e.target.value, 10) / 100) * state.totalBeats;
+        state.forceScrollToPlayhead = true;
         renderScore();
       });
 
